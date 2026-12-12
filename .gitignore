@@ -1,0 +1,14 @@
+# secrets & personal data — NEVER commit
+token.json
+config.json
+.env
+*.token
+
+# python
+venv/
+__pycache__/
+*.pyc
+
+# scratch
+*.tmp
+*.log

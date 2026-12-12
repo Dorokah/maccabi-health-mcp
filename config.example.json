@@ -1,0 +1,16 @@
+{
+  "member_id": "YOUR_MEMBER_ID",
+  "member_code": "0",
+  "static_headers": {
+    "MAC-ConsumerChannel": "Mobile",
+    "MAC-SysID": "1",
+    "User-Agent": "MaccabiApp/103 CFNetwork/3896.300.71.2.4 Darwin/27.3.0",
+    "MAC-AppVersion": "4.8.0",
+    "MAC-ConsumerSysID": "1",
+    "MAC-ConsumerAppID": "6",
+    "MAC-AppID": "6",
+    "MAC-OS": "IOS",
+    "MAC-From": "IOS",
+    "MAC-MessageVersion": "1"
+  }
+}
