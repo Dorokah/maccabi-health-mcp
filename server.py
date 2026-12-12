@@ -28,6 +28,18 @@ CONFIG = os.path.join(HERE, "config.json")
 TOKEN = os.path.join(HERE, "token.json")
 BASE = "https://m.mhealth.co.il"
 SESSION_TTL = 120  # seconds; refresh proactively well inside Maccabi's short window
+SERGUIDE_UA = "MaccabiApp/103 CFNetwork/3896.300.71.2.4 Darwin/27.3.0"
+
+# Serguide "Field" codes (specialty -> code). The app resolves names client-side,
+# so there is no name->code API; extend this map as codes are discovered. The
+# search response echoes the resolved name in SearchParams, which confirms a code.
+SPECIALTY_CODES = {
+    "עיניים": "067",
+}
+
+# A rough center point for the מרכז/שפלה belt (Rishon-Nes Ziona-Rehovot), used as
+# the default search origin; results come back sorted by distance from it.
+CENTER_SHFELA = (31.96, 34.80)
 
 from mcp.server.fastmcp import FastMCP  # noqa: E402
 
@@ -104,6 +116,42 @@ def _call(method, path, body=None):
 
 def _member(cfg):
     return f"{cfg['member_code']}/{cfg['member_id']}"
+
+
+def _serguide(path, body):
+    """Call the serguide (doctor-search) webapi. It authenticates with the F5
+    session cookies (not MATHKEN), so it reuses the cached login session and
+    re-logs-in once on expiry. A single client keeps the cookie jar across the
+    priming GET and the POST, which serguide requires."""
+    auth = _ensure()
+    if "error" in auth:
+        return {"error": "login failed: " + auth["error"]}
+
+    def _do():
+        jar = httpx.Cookies()
+        for part in (_session["cookie_header"] or "").split("; "):
+            if "=" in part:
+                k, v = part.split("=", 1)
+                jar.set(k, v)
+        with httpx.Client(timeout=45, follow_redirects=True, cookies=jar,
+                          headers={"User-Agent": SERGUIDE_UA}) as c:
+            c.get(BASE + "/serguide/heb/doctors")  # prime webview session
+            return c.post(BASE + path, json=body,
+                          headers={"Content-Type": "application/json",
+                                   "Accept": "application/json"})
+
+    try:
+        r = _do()
+        if r.status_code in (302, 401, 403):  # session died; re-login once
+            if "error" in _ensure(force=True):
+                return {"error": "session expired and re-login failed"}
+            r = _do()
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"serguide request failed: {e}"}
+    try:
+        return r.json()
+    except ValueError:
+        return {"status": r.status_code, "text": r.text[:4000]}
 
 
 # ---- tools -------------------------------------------------------------
@@ -217,6 +265,56 @@ def all_actions() -> dict:
 
 
 # ---- appointments: search / book / cancel -----------------------------
+
+@mcp.tool()
+def search_specialists(specialty: str, lat: float = CENTER_SHFELA[0],
+                       lon: float = CENTER_SHFELA[1], page: int = 1) -> dict:
+    """Find specialist doctors by specialty near a location, each with its nearest
+    available appointment and the ids needed to book.
+
+    specialty: a Hebrew specialty name (e.g. "עיניים") or a 3-digit field code.
+    lat/lon default to the center/Shfela area; results come sorted by distance.
+    Each result's object_id + employee_id feed straight into search_slots /
+    book_appointment. summons_type "3" = direct booking (bookable here);
+    "8" = usually needs a referral or phone, so search_slots returns nothing.
+    """
+    cfg = _cfg()
+    field = SPECIALTY_CODES.get(specialty.strip(), specialty.strip())
+    body = {"Field": field, "HideHeader": "true", "PageNumber": str(page),
+            "RequestId": str(uuid.uuid4()), "Source": "SearchPage",
+            "ismobileapplication": "1", "lat": str(lat), "lon": str(lon),
+            "member": str(cfg["member_id"]), "membercode": str(cfg["member_code"]),
+            "os": "3", "ChapterId": "001", "InitiatorCode": "001", "isKosher": 0,
+            "IsMobileApplication": 1, "ModuleName": "doctorssearchresults"}
+    res = _serguide("/serguide/webapi/api/SearchPage/GetSearchPageSearch/", body)
+    if not isinstance(res, dict) or "Items" not in res:
+        return res if isinstance(res, dict) else {"error": "unexpected serguide response"}
+    name = ""
+    for p in res.get("SearchParams") or []:
+        if p.get("Field") == "Field" and p.get("ParamTitles"):
+            name = p["ParamTitles"][0]
+    results = []
+    for it in res.get("Items", []):
+        results.append({
+            "name": f"{it.get('TITEL', '')} {it.get('FIRST_NAME', '')} "
+                    f"{it.get('LAST_NAME', '')}".strip(),
+            "city": it.get("CITY_NAME"),
+            "address": f"{it.get('STREET_NAME', '')} {it.get('HOUSE_NUMBER', '')}".strip(),
+            "closest_appointment": it.get("CLOSEST_APPOINMENT"),
+            "closest_appointment_date": it.get("CLOSEST_APPOINMENT_DATE"),
+            "virtual_closest": it.get("VIRTUAL_CLOSEST_APPOINMENT"),
+            "object_id": it.get("PositionId"),   # -> search_slots object_id
+            "employee_id": it.get("Pernr"),       # -> search_slots employee_id
+            "summons_type": it.get("SUMMONS_TYPE"),
+            "gender": it.get("GENDER"),
+            "phone": it.get("PHONENUMBERS"),
+        })
+    return {"specialty": name or field, "field_code": field,
+            "total_results": res.get("NumberOfResults"), "num_pages": res.get("NumOfPages"),
+            "results": results,
+            "note": "object_id+employee_id -> search_slots/book_appointment. "
+                    "summons_type 3 = direct booking; 8 = usually referral/phone."}
+
 
 @mcp.tool()
 def my_doctors() -> dict:

@@ -66,11 +66,25 @@ Read (autonomous, read-only):
 `medical_file`, `all_actions`, `provider_details`, `future_appointments`
 (204 when none), `raw`, `auth_status`.
 
-Appointments (full lifecycle, verified):
-`my_doctors` → `visit_types` → `search_slots` → `book_appointment` →
-`cancel_appointment`. `book_appointment` and `cancel_appointment` take
-`confirm=True`; with `confirm=False` they only echo the details and do nothing,
-so the caller must show the user the slot and get a yes before confirming.
+Appointments (full lifecycle, verified end-to-end — real booking confirmed):
+- Find a **specialist** by specialty + location:
+  `search_specialists` → `search_slots` → `book_appointment` → `cancel_appointment`.
+- Book with an **ascribed** doctor:
+  `my_doctors` → `visit_types` → `search_slots` → `book_appointment`.
+
+`search_specialists(specialty, lat, lon)` wraps Maccabi's `serguide` doctor search
+(authenticates with the F5 session cookies, not MATHKEN). It takes a Hebrew
+specialty name (e.g. `"עיניים"`) or a 3-digit field code, defaults the location to
+the center/Shfela belt, and returns each doctor's nearest appointment plus the
+`object_id`/`employee_id` that `search_slots`/`book_appointment` need. Known
+specialty→code mappings live in `SPECIALTY_CODES` in `server.py` (extend as
+discovered; the search response echoes the resolved name, confirming a code).
+`summons_type` `"3"` = direct booking; `"8"` = usually needs a referral/phone
+(`search_slots` returns nothing for those).
+
+`book_appointment` and `cancel_appointment` take `confirm=True`; with
+`confirm=False` they only echo the details and do nothing, so the caller must
+show the user the exact doctor/date/time and get a yes before confirming.
 
 Partial / known limits:
 - `visits` — endpoint wired, but returns empty on cold replay; the real data
