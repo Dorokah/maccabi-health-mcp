@@ -367,6 +367,54 @@ def all_actions() -> dict:
     return _call("POST", "/xon/webapi/mac/api/v1/pages/all-actions", body)
 
 
+@mcp.tool()
+def notifications() -> dict:
+    """Update center: recent notifications — new doctor messages, results ready,
+    appointment reminders, etc. (readable Hebrew messages with dates)."""
+    cfg = _cfg()
+    body = {"user_id_code": int(cfg["member_code"]), "user_id": str(cfg["member_id"]),
+            "members": [{"member_id_code": int(cfg["member_code"]), "member_id": str(cfg["member_id"])}]}
+    return _call("POST", "/xon/webapi/api/v1/pages/notification-center", body)
+
+
+@mcp.tool()
+def tasks() -> dict:
+    """Home action items for the member: prescriptions to buy, forms/requests to
+    handle, etc. Each task has a type, title and context (e.g. a drug to purchase)."""
+    cfg = _cfg()
+    body = {"user": {"mac_id_code": str(cfg["member_code"]), "mac_id": int(cfg["member_id"])},
+            "requested_members": [{"mac_id_code": str(cfg["member_code"]), "mac_id": int(cfg["member_id"])}]}
+    return _call("POST", "/xon/mobile/api/v1/home/tasks", body)
+
+
+@mcp.tool()
+def visit_summary(visit_id: str) -> dict:
+    """A past visit's summary by visit_id: provider, specialization, date,
+    recommendations, and a `visit_summary_pdf_link` (feed it to `document` for the
+    PDF). visit_id comes from the app's timeline / a notification.
+    """
+    cfg = _cfg()
+    return _call("GET", f"/xon/esbapi/mac/v2/members/{_member(cfg)}/visits?visit_id={visit_id}")
+
+
+@mcp.tool()
+def inquiry_details(inquiry_id: str) -> dict:
+    """Details of a doctor request / inquiry by id, including medical_forms_details
+    with a `link_pdf` per form (feed it to `document` for the PDF)."""
+    cfg = _cfg()
+    return _call("GET", f"/xon/webapi/mac/v2/members/{_member(cfg)}/inquiries/{inquiry_id}/details")
+
+
+@mcp.tool()
+def document(path: str) -> dict:
+    """Fetch a stored PDF by its encrypted `path` token. The token comes from another
+    record's link field — e.g. `visit_summary_pdf_link` (visit_summary) or an
+    inquiry form's `link_pdf` (inquiry_details). Returns {"base64": "<pdf bytes>"}.
+    """
+    return _call("POST", "/xon/esbapi/mac/v1/infrastructures/pdf_storage/docs/path",
+                 {"path": path})
+
+
 # ---- appointments: search / book / cancel -----------------------------
 
 @mcp.tool()

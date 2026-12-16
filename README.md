@@ -64,7 +64,16 @@ its own, with no proxy and no phone. It does not conflict with the real app.
 Read (autonomous, read-only):
 `profile`, `approvals`, `messages`, `medical_summary`, `unread_count`,
 `medical_file`, `all_actions`, `provider_details`, `future_appointments`
-(204 when none), `raw`, `auth_status`.
+(204 when none), `notifications`, `tasks`, `visit_summary`, `inquiry_details`,
+`document`, `raw`, `auth_status`.
+
+- `notifications` — update center (new doctor messages, reminders).
+- `tasks` — home action items (prescriptions to buy, referrals to handle).
+- `visit_summary(visit_id)` — one past visit's summary + its PDF link.
+- `inquiry_details(inquiry_id)` — a doctor request/inquiry + its form PDF links.
+- `document(path)` — fetch a stored PDF (base64) by an encrypted link token from
+  `visit_summary` (`visit_summary_pdf_link`) or `inquiry_details` (`link_pdf`).
+  visit_id / inquiry_id come from the app's CouchBase timeline or a notification.
 
 Appointments (full lifecycle, verified end-to-end — real booking confirmed):
 - Find a **specialist** by specialty + location:
